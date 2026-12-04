@@ -4,13 +4,7 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  plugins: [
-    tanstackStart({
-      customViteReactPlugin: true,
-    }),
-    tailwindcss(),
-    viteReact(),
-  ],
+  plugins: [tanstackStart(), tailwindcss(), viteReact()],
   resolve: {
     tsconfigPaths: true,
   },
