@@ -77,14 +77,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "See & Say" },
+      { name: "theme-color", content: "#16262b" },
+      { title: "EYESPY" },
       {
         name: "description",
         content:
-          "See & Say is an AI-powered accessibility assistant that helps visually impaired users understand their surroundings.",
+          "EYESPY is an AI-powered accessibility assistant that helps visually impaired users understand their surroundings.",
       },
-      { name: "author", content: "See & Say" },
-      { property: "og:title", content: "See & Say" },
+      { name: "author", content: "EYESPY" },
+      { property: "og:title", content: "EYESPY" },
       {
         property: "og:description",
         content:

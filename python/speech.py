@@ -8,6 +8,25 @@ from typing import Optional
 
 _engine = None
 
+# Female voices to try, best first (macOS / Windows / Linux espeak).
+FEMALE_VOICES = ("Ava", "Zoe", "Samantha", "Allison", "Serena", "Karen", "Moira", "Zira", "Aria", "Jenny")
+
+
+def _pick_female_voice(engine) -> None:
+    try:
+        voices = engine.getProperty("voices") or []
+    except Exception:
+        return
+    for wanted in FEMALE_VOICES:
+        for v in voices:
+            if wanted.lower() in (v.name or "").lower():
+                engine.setProperty("voice", v.id)
+                return
+    for v in voices:
+        if "female" in (getattr(v, "gender", "") or "").lower() or "female" in (v.name or "").lower():
+            engine.setProperty("voice", v.id)
+            return
+
 
 def speak(text: str) -> None:
     """Speak text aloud. Uses pyttsx3, falls back to macOS `say` / `espeak`."""
@@ -19,16 +38,19 @@ def speak(text: str) -> None:
 
         if _engine is None:
             _engine = pyttsx3.init()
-            _engine.setProperty("rate", 175)
+            _engine.setProperty("rate", 180)
+            _pick_female_voice(_engine)
         _engine.say(text)
         _engine.runAndWait()
         return
     except Exception:
         pass
-    for cmd in ("say", "espeak"):
-        if shutil.which(cmd):
-            subprocess.run([cmd, text], check=False)
-            return
+    if shutil.which("say"):
+        subprocess.run(["say", "-v", "Samantha", text], check=False)
+        return
+    if shutil.which("espeak"):
+        subprocess.run(["espeak", "-v", "en-us+f3", text], check=False)
+        return
     print(f"[speech] {text}")
 
 

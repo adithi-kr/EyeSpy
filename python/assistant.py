@@ -1,4 +1,4 @@
-"""EyeSpeak local assistant: OpenCV camera + vision model + OCR + speech.
+"""EYESPY local assistant: OpenCV camera + vision model + OCR + speech.
 
 Fully offline-friendly loop that runs on the user's own machine.
 
@@ -45,7 +45,7 @@ def handle(frame, action: str, question: str | None = None) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="EyeSpeak local assistant")
+    parser = argparse.ArgumentParser(description="EYESPY local assistant")
     parser.add_argument("--camera", type=int, default=0, help="camera index")
     parser.add_argument("--no-window", action="store_true", help="run headless")
     args = parser.parse_args()
@@ -55,7 +55,7 @@ def main() -> None:
         speak("I can't open the camera.")
         raise SystemExit("Camera unavailable.")
 
-    speak("EyeSpeak ready. Press D to describe, R to read text, A to ask a question.")
+    speak("EYESPY ready. Press D to describe, R to read text, A to ask a question.")
     voice_mode = False
     pending: list[tuple[str, str | None]] = []
     lock = threading.Lock()
@@ -87,7 +87,7 @@ def main() -> None:
             break
 
         if not args.no_window:
-            cv2.imshow("EyeSpeak (d=describe r=read a=ask v=voice q=quit)", frame)
+            cv2.imshow("EYESPY (d=describe r=read a=ask v=voice q=quit)", frame)
             key = cv2.waitKey(1) & 0xFF
         else:
             key = 255

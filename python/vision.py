@@ -1,11 +1,15 @@
-"""Vision, OCR, and object-detection helpers for See & Say."""
+"""Vision, OCR, and object-detection helpers for EYESPY."""
 
-from google.genai import types
-from google import genai
-import pytesseract
-import numpy as np
-import cv2
+from __future__ import annotations
+
 import os
+from typing import Optional
+
+import cv2
+import numpy as np
+import pytesseract
+from google import genai
+from google.genai import types
 
 from dotenv import load_dotenv
 
@@ -16,7 +20,8 @@ load_dotenv()
 # Gemini configuration
 # ---------------------------------------------------------
 
-MODEL = os.environ.get("AI_MODEL", "gemini-2.5-flash")
+MODEL = os.environ.get("AI_MODEL", "gemini-flash-latest")
+REQUEST_TIMEOUT_MS = int(os.environ.get("AI_TIMEOUT_MS", "15000"))
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
 if GEMINI_API_KEY:
@@ -110,41 +115,72 @@ def _get_client():
     return client
 
 
+FALLBACK_MODELS = [
+    m.strip()
+    for m in os.environ.get(
+        "AI_FALLBACK_MODELS",
+        "gemini-flash-latest,gemini-flash-lite-latest,gemini-3.1-flash-lite",
+    ).split(",")
+    if m.strip()
+]
+
+
+def _is_transient(exc: Exception) -> bool:
+    msg = str(exc)
+    transient = ("429", "500", "503", "504", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "DEADLINE")
+    return any(code in msg for code in transient) or "timed out" in msg.lower()
+
+
+def _friendly(exc: Exception) -> str:
+    msg = str(exc)
+    if "API_KEY" in msg or "401" in msg or "403" in msg or "PERMISSION_DENIED" in msg:
+        return "The vision service key is invalid. Check GEMINI_API_KEY."
+    if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+        return "The vision service is busy right now. Please try again in a moment."
+    if _is_transient(exc):
+        return "The vision service is temporarily unavailable. Please try again."
+    return "I couldn't analyze the image. Please try again."
+
+
 def _chat_with_image(
     jpeg: bytes,
     system_prompt: str,
     user_text: str,
 ) -> str:
-    """Send an image and prompt directly to Gemini."""
+    """Send an image and prompt to Gemini, falling back to other models if busy."""
 
     gemini = _get_client()
+    models = [MODEL] + [m for m in FALLBACK_MODELS if m != MODEL]
+    last_exc: Exception | None = None
 
-    try:
-        response = gemini.models.generate_content(
-            model=MODEL,
-            contents=[
-                types.Part.from_bytes(
-                    data=jpeg,
-                    mime_type="image/jpeg",
+    for model in models:
+        try:
+            response = gemini.models.generate_content(
+                model=model,
+                contents=[
+                    types.Part.from_bytes(data=jpeg, mime_type="image/jpeg"),
+                    user_text,
+                ],
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0.2,
+                    http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
                 ),
-                user_text,
-            ],
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.2,
-            ),
-        )
-    except Exception as exc:
-        raise VisionError(
-            f"Vision model request failed: {exc}"
-        ) from exc
+            )
+        except Exception as exc:
+            last_exc = exc
+            print(f"[vision] {model} failed: {exc}", flush=True)
+            unknown_model = "404" in str(exc) or "NOT_FOUND" in str(exc)
+            if _is_transient(exc) or unknown_model:
+                continue  # busy, timed out, or retired; try the next model
+            raise VisionError(_friendly(exc)) from exc
 
-    text = getattr(response, "text", None)
+        text = getattr(response, "text", None)
+        if text and text.strip():
+            return text.strip()
+        last_exc = VisionError("The model returned no description.")
 
-    if not text or not text.strip():
-        raise VisionError("The model returned no description.")
-
-    return text.strip()
+    raise VisionError(_friendly(last_exc) if last_exc else "No description returned.")
 
 
 def describe_scene(jpeg: bytes) -> str:
@@ -192,10 +228,14 @@ def _ocr_pass(
 ) -> tuple[str, float]:
     """Run Tesseract once and return text + average confidence."""
 
-    data = pytesseract.image_to_data(
-        image,
-        output_type=pytesseract.Output.DICT,
-    )
+    try:
+        data = pytesseract.image_to_data(
+            image,
+            output_type=pytesseract.Output.DICT,
+        )
+    except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError, OSError):
+        # Tesseract is not installed or failed; caller falls back to Gemini.
+        return "", 0.0
 
     words = []
     confidences = []
@@ -304,20 +344,23 @@ def detect_objects(
     except ImportError:
         return None
 
-    if _yolo is None:
-        model_path = os.environ.get(
-            "YOLO_MODEL",
-            "yolov8n.pt",
-        )
-        _yolo = YOLO(model_path)
+    try:
+        if _yolo is None:
+            model_path = os.environ.get(
+                "YOLO_MODEL",
+                "yolov8n.pt",
+            )
+            _yolo = YOLO(model_path)
+
+        results = _yolo.predict(
+            frame,
+            conf=conf,
+            verbose=False,
+        )[0]
+    except Exception:
+        return None
 
     width = frame.shape[1]
-
-    results = _yolo.predict(
-        frame,
-        conf=conf,
-        verbose=False,
-    )[0]
 
     seen: list[str] = []
 

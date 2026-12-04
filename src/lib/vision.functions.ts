@@ -7,61 +7,58 @@ const Input = z.object({
   question: z.string().max(300).optional(),
 });
 
-const BACKEND_URL = "http://localhost:5000";
+const BACKEND_URL = (process.env["EYESPY_BACKEND_URL"] || "http://127.0.0.1:5000").replace(
+  /\/+$/,
+  "",
+);
+
+const ENDPOINTS = {
+  scene: "/api/describe",
+  ocr: "/api/ocr",
+  ask: "/api/ask",
+} as const;
 
 export const analyzeImage = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => Input.parse(data))
+  .validator((data: unknown) => Input.parse(data))
   .handler(async ({ data }) => {
-    const endpoint =
-      data.mode === "scene"
-        ? "/api/describe"
-        : data.mode === "ocr"
-          ? "/api/ocr"
-          : "/api/ask";
-
-    const body: Record<string, string> = {
-      image: data.imageDataUrl,
-    };
-
-    if (data.mode === "ask" && data.question?.trim()) {
-      body.question = data.question.trim();
+    const question = data.question?.trim();
+    if (data.mode === "ask" && !question) {
+      throw new Error("I didn't hear a question. Please try again.");
     }
 
-    const response = await fetch(`${BACKEND_URL}${endpoint}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
+    const body: { image: string; question?: string } = { image: data.imageDataUrl };
+    if (data.mode === "ask" && question) body.question = question;
 
-    if (!response.ok) {
-      let message = `Backend request failed (${response.status}).`;
-
-      try {
-        const error = await response.json();
-        message = error.error || message;
-      } catch {
-        // Keep the default error message.
+    let response: Response;
+    try {
+      response = await fetch(`${BACKEND_URL}${ENDPOINTS[data.mode]}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(75_000),
+      });
+    } catch (e) {
+      if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
+        throw new Error("The vision service took too long. Please try again.");
       }
-
-      throw new Error(message);
+      throw new Error(
+        "Can't reach the EYESPY vision service. Make sure the Python backend is running.",
+      );
     }
 
-    const result = (await response.json()) as {
-      text?: string;
-      error?: string;
-    };
-
-    if (result.error) {
-      throw new Error(result.error);
+    let result: { text?: string; error?: string } = {};
+    try {
+      result = (await response.json()) as typeof result;
+    } catch {
+      // Non-JSON body; handled below.
     }
 
-    if (!result.text?.trim()) {
-      throw new Error("No description returned.");
+    if (!response.ok || result.error) {
+      throw new Error(result.error || `Vision service error (${response.status}).`);
     }
 
-    return {
-      text: result.text.trim(),
-    };
+    const text = result.text?.trim();
+    if (!text) throw new Error("No description returned.");
+
+    return { text };
   });
