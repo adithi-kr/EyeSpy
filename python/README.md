@@ -1,8 +1,7 @@
-# EyeSpeak — Python version
+# EYESPY — Python backend
 
-Same assistant as the web app, implemented in Python with OpenCV, Tesseract,
-SpeechRecognition, pyttsx3 and a vision model. Runs on your own machine
-(Lovable's hosting serves the JavaScript app, so Python can't be deployed there).
+Flask API used by the EYESPY web app, plus a standalone camera assistant.
+Built with OpenCV, Tesseract, SpeechRecognition, pyttsx3 and Google Gemini.
 
 ## Setup
 
@@ -16,8 +15,10 @@ python -m pip install -r requirements.txt
 #   Ubuntu:  sudo apt install tesseract-ocr
 #   Windows: https://github.com/UB-Mannheim/tesseract/wiki
 
-export LOVABLE_API_KEY=...      # key for the vision model (Lovable AI Gateway)
-# optional: export AI_MODEL=google/gemini-3.7-flash
+# Create python/.env with your Gemini key (https://aistudio.google.com/apikey):
+#   GEMINI_API_KEY=your-key
+#   AI_MODEL=gemini-flash-latest     # optional; busy models fall back automatically
+# Tesseract is optional — if it's missing, text reading falls back to Gemini.
 # optional local detection: python -m pip install ultralytics
 ```
 

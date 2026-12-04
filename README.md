@@ -1,6 +1,6 @@
-# See & Say
+# EYESPY
 
-See & Say is an AI-powered accessibility assistant designed to help visually impaired and low-vision users understand their surroundings through a camera and voice interaction.
+EYESPY is an AI-powered accessibility assistant designed to help visually impaired and low-vision users understand their surroundings through a camera and voice interaction.
 
 ## Features
 

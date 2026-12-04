@@ -1,4 +1,4 @@
-"""Flask backend for EyeSpeak.
+"""Flask backend for EYESPY.
 
 Endpoints (all accept a JPEG/PNG upload as `image`, or JSON `{"image": "<data URL>"}`):
 
@@ -12,20 +12,22 @@ Run:  python app.py       (http://localhost:5000)
 """
 
 from __future__ import annotations
-from speech import listen, speak
-import vision
 
 import base64
+import binascii
 import os
 from typing import Optional, Tuple
 
-from dotenv import load_dotenv
 import cv2
 import numpy as np
+from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 
 load_dotenv()
+
+import vision  # noqa: E402  (needs env loaded first)
+from speech import listen, speak  # noqa: E402
 
 
 app = Flask(__name__)
@@ -42,7 +44,10 @@ def _frame_from_request() -> Tuple[Optional[np.ndarray], Optional[str]]:
         payload = request.get_json(silent=True) or {}
         data_url = payload.get("image")
         if isinstance(data_url, str) and data_url:
-            raw = base64.b64decode(data_url.split(",", 1)[-1])
+            try:
+                raw = base64.b64decode(data_url.split(",", 1)[-1])
+            except (binascii.Error, ValueError):
+                return None, "The image data could not be decoded."
     if not raw:
         return None, "No image was uploaded. Send `image` as a file or a base64 data URL."
     frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
@@ -84,10 +89,10 @@ def ocr():
         return jsonify({"error": error}), 400
     text = vision.read_text(frame)
     if text == vision.NO_TEXT:
-        try:  # Tesseract missed it; let the vision model try.
+        try:  # Tesseract missed it (or isn't installed); let the vision model try.
             text = vision.describe_sign(vision.encode_jpeg(frame))
-        except vision.VisionError:
-            pass
+        except vision.VisionError as exc:
+            return jsonify({"error": str(exc)}), 502
     return _reply(text)
 
 
@@ -96,8 +101,8 @@ def ask():
     frame, error = _frame_from_request()
     if error:
         return jsonify({"error": error}), 400
-    question = (request.form.get("question") or (
-        request.get_json(silent=True) or {}).get("question") or "").strip()
+    payload = request.get_json(silent=True) or {}
+    question = str(request.form.get("question") or payload.get("question") or "").strip()
     if not question:
         return jsonify({"error": "Include a `question` field."}), 400
     try:
