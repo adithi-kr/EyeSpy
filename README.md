@@ -1,65 +1,48 @@
 # EYESPY
 
-EYESPY is an AI-powered accessibility assistant designed to help visually impaired and low-vision users understand their surroundings through a camera and voice interaction.
+A talking camera for blind and low-vision users. Point your camera, tap a button, and hear what's there.
 
-## Features
+- **Describe** the scene: objects, people, obstacles, and where they are
+- **Read text aloud** from signs, books, and documents
+- **Ask questions by voice** about what the camera sees
 
-- 📷 **Scene Understanding**
-  - Analyzes the camera view and describes the user's surroundings.
-  - Identifies important objects, people, obstacles, stairs, doors, and vehicles.
-  - Provides positional information such as left, right, and ahead.
+Built with React + TanStack Start (frontend) and Python + Flask, OpenCV, Tesseract, and Google Gemini (backend).
 
-- OCR / Text Reading
-  - Reads text from signs, books, documents, and other visual content.
-  - Uses Tesseract OCR with AI-based fallback for difficult-to-read text.
+## Setup
 
-- 🎤Voice Questions
-  - Users can ask questions about what the camera sees.
-  - Uses browser-based speech recognition.
+Requires Node.js 18+ and Python 3.10+.
 
-- 🔊 Voice Responses
-  - AI-generated descriptions and answers can be spoken aloud using the browser's Speech Synthesis API.
+```bash
+npm install
+python3 -m pip install -r python/requirements.txt
+```
 
-- 🎯 Object Detection
-  - Optional YOLO-based object detection identifies objects and their approximate positions.
+Create `python/.env` with your [Gemini API key](https://aistudio.google.com/apikey):
 
-## Tech Stack
+```
+GEMINI_API_KEY=your-key
+```
 
-### Frontend
+Optional: `brew install tesseract` for faster local OCR. Without it, Gemini is used instead.
 
-- React
-- TypeScript
-- TanStack Start
-- TanStack Router
-- Tailwind CSS
-- Web Speech API
+## Run
 
-### Backend
+In two terminals:
 
-- Python
-- Flask
-- OpenCV
-- Tesseract OCR
-- YOLO
-- Google Gemini Vision
+```bash
+cd python && python3 app.py   # backend → http://127.0.0.1:5000
+npm run dev                   # app     → http://localhost:5173
+```
 
-## Architecture
+Open http://localhost:5173 in Chrome and allow camera and microphone access.
 
-```text
-Camera / Microphone
-        ↓
-React Frontend
-        ↓
-TanStack Server Function
-        ↓
-Flask REST API
-        ↓
-Vision Processing
-   ┌────┼─────┐
-   ↓    ↓     ↓
-Gemini OCR   YOLO
-   └────┼─────┘
-        ↓
-   AI Response
-        ↓
-Browser Speech + UI
+## API
+
+| Endpoint | Input | Returns |
+| --- | --- | --- |
+| `POST /api/describe` | `image` | scene description |
+| `POST /api/ocr` | `image` | text found in the image |
+| `POST /api/ask` | `image` + `question` | answer |
+| `GET /health` | — | status |
+
+The backend also includes a standalone camera assistant (`python3 python/assistant.py`). See [python/README.md](python/README.md).
