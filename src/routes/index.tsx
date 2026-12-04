@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Eye, ScanText, Mic, Square, Volume2 } from "lucide-react";
-import { analyzeImage } from "@/lib/vision.functions";
+import { analyzeImage, type Mode } from "@/lib/vision";
 import { createRecognizer, speak, stopSpeaking } from "@/lib/speech";
 
 export const Route = createFileRoute("/")({
@@ -25,12 +24,9 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Mode = "scene" | "ocr" | "ask";
-
 function Index() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const analyze = useServerFn(analyzeImage);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Mode | null>(null);
@@ -102,7 +98,7 @@ function Index() {
         speak("One moment.");
       }
       try {
-        const { text } = await analyze({ data: { imageDataUrl, mode, question } });
+        const { text } = await analyzeImage({ imageDataUrl, mode, question });
         setAnswer(text);
         speak(text);
       } catch (e) {
@@ -113,7 +109,7 @@ function Index() {
         setBusy(null);
       }
     },
-    [analyze, capture, cameraError],
+    [capture, cameraError],
   );
 
   const ask = useCallback(() => {

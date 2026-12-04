@@ -7,6 +7,7 @@ Endpoints (all accept a JPEG/PNG upload as `image`, or JSON `{"image": "<data UR
   POST /api/ask        -> answer a question; question from form/JSON field `question`
   POST /api/voice-ask  -> same as /ask but records the question from the server mic
   GET  /health
+  GET  /*              -> the built web app (dist/client), if present
 
 Run:  python app.py       (http://localhost:5000)
 """
@@ -21,7 +22,7 @@ from typing import Optional, Tuple
 import cv2
 import numpy as np
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 load_dotenv()
@@ -30,7 +31,15 @@ import vision  # noqa: E402  (needs env loaded first)
 from speech import listen, speak  # noqa: E402
 
 
-app = Flask(__name__)
+# Built web app (npm run build). Served by Flask in production so the whole
+# app runs as a single service.
+STATIC_DIR = os.environ.get(
+    "STATIC_DIR",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dist", "client"),
+)
+
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10 MB uploads
 CORS(app)
 
 SPEAK_ON_SERVER = os.environ.get("SPEAK_ON_SERVER", "0") == "1"
@@ -127,6 +136,18 @@ def voice_ask():
     if SPEAK_ON_SERVER:
         speak(text)
     return jsonify({"question": question, "text": text})
+
+
+@app.get("/")
+@app.get("/<path:path>")
+def web_app(path: str = ""):
+    if path and os.path.isfile(os.path.join(STATIC_DIR, path)):
+        return send_from_directory(STATIC_DIR, path)
+    if path.startswith("api/"):
+        return jsonify({"error": "Not found."}), 404
+    if not os.path.isfile(os.path.join(STATIC_DIR, "_shell.html")):
+        return "Web app not built. Run `npm run build` in the project root.", 404
+    return send_from_directory(STATIC_DIR, "_shell.html")
 
 
 if __name__ == "__main__":

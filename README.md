@@ -36,6 +36,16 @@ npm run dev                   # app     → http://localhost:5173
 
 Open http://localhost:5173 in Chrome and allow camera and microphone access.
 
+## Deploy to Render
+
+The repo includes a `Dockerfile` and `render.yaml`, so the whole app runs as one free Render service.
+
+1. On [render.com](https://render.com), click **New → Blueprint** and pick this repo.
+2. Paste your `GEMINI_API_KEY` when asked, then click **Apply**.
+3. Open the `eyespy.onrender.com` link once the build finishes (about 5–10 minutes).
+
+The free plan sleeps when idle, so the first request after a break can take up to a minute.
+
 ## API
 
 | Endpoint | Input | Returns |

@@ -4,7 +4,19 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  plugins: [tanstackStart(), tailwindcss(), viteReact()],
+  plugins: [
+    // SPA mode: build static files that the Flask backend serves in production.
+    tanstackStart({ spa: { enabled: true } }),
+    tailwindcss(),
+    viteReact(),
+  ],
+  server: {
+    // In dev, forward API calls to the local Flask backend.
+    proxy: {
+      "/api": "http://127.0.0.1:5000",
+      "/health": "http://127.0.0.1:5000",
+    },
+  },
   resolve: {
     tsconfigPaths: true,
   },

@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: eyespy
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false # you paste this in on Render; it is never stored in the repo
