@@ -87,7 +87,7 @@ def readings(monkeypatch):
     """Pretend Tesseract returns these readings, one per try."""
     def use(*items):
         queue = list(items)
-        monkeypatch.setattr(ocr, "read_once", lambda _image: queue.pop(0))
+        monkeypatch.setattr(ocr, "read_once", lambda _image, _layout: queue.pop(0))
         return queue
     return use
 

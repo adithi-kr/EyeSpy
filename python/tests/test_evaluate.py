@@ -11,6 +11,14 @@ def test_score_counts_repeated_words():
     assert evaluate.score("Take two, take three", "TAKE two tablets") == (2, 4, 3)
 
 
+def test_labels_from_text_files(tmp_path):
+    for name in ("a.jpg", "b.png", "no-text.jpg", "notes.md"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "a.gt.txt").write_text("EXIT")
+    (tmp_path / "b.gt.txt").write_text("PUSH")
+    assert [(r["file"], r["text"]) for r in evaluate.read_labels(tmp_path)] == [("a.jpg", "EXIT"), ("b.png", "PUSH")]
+
+
 def test_report(tmp_path, page, monkeypatch, capsys):
     cv2.imwrite(str(tmp_path / "a.png"), page)
     cv2.imwrite(str(tmp_path / "b.png"), page)

@@ -13,6 +13,9 @@
 
 Prints the results and saves results.csv and report.html in the same folder.
 
+A folder without labels.csv works too, if each picture NAME.jpg has its text in
+NAME.gt.txt.
+
 Words found: how many of the words in the photo were read.
 Words right: how many of the words read out are really in the photo.
 """
@@ -77,14 +80,26 @@ table{{border-collapse:collapse;width:100%}}td,th{{text-align:left;padding:10px;
     )
 
 
+def read_labels(folder: Path) -> list[dict]:
+    """labels.csv, or else public test sets that keep each text in NAME.gt.txt."""
+    if (folder / "labels.csv").exists():
+        with open(folder / "labels.csv", newline="", encoding="utf-8-sig") as f:
+            return list(csv.DictReader(f))
+    return [
+        {"file": image.name, "kind": folder.name,
+         "text": (folder / f"{image.stem}.gt.txt").read_text(encoding="utf-8")}
+        for image in sorted(folder.iterdir())
+        if image.suffix in (".jpg", ".png") and (folder / f"{image.stem}.gt.txt").exists()
+    ]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Measure EYESPY's text reading")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--gemini", action="store_true", help="read exactly as the app does")
     args = parser.parse_args()
 
-    with open(args.folder / "labels.csv", newline="", encoding="utf-8-sig") as f:
-        labels = list(csv.DictReader(f))
+    labels = read_labels(args.folder)
 
     rows = []
     for label in labels:

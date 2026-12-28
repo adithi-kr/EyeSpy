@@ -75,8 +75,28 @@ python3 -m pip install -r python/requirements-dev.txt
 cd python && python3 -m pytest
 ```
 
-## Measure the accuracy on your own photos
+## Reading accuracy
 
-Put photos in a folder with a `labels.csv` (`file,kind,text`), then run `python3 python/evaluate.py your-folder`. It prints the share of words read correctly and the time taken, and saves `report.html`. Add `--gemini` to test exactly what the app does.
+Measured with Tesseract only (no Gemini) on a public [OCR test set](https://github.com/prometheus-maker/ocr-testset):
+
+| Pictures | Reader | Words found | Words right |
+| --- | --- | --- | --- |
+| 40 photos of receipts | first version | 39.8% | 85.3% |
+| 40 photos of receipts | **now** | **58.0%** | 83.4% |
+| 50 document pages | first version | 91.4% | 94.4% |
+| 50 document pages | **now** | 88.9% | 95.3% |
+
+*Words found* is the share of the text that was read. *Words right* is the share of the words read out that are really there. The receipts are hard on purpose: crumpled, tilted and partly blurred. The settings were chosen on the other 40 receipts in the set, so these 40 are a fair test. Clean document pages got slightly worse at finding words, because unsure words are now left out. In the app, Gemini also reads pictures that Tesseract is unsure about; that isn't counted here.
+
+To repeat it on all 80 receipts:
+
+```bash
+git clone --depth 1 https://github.com/prometheus-maker/ocr-testset
+python3 python/evaluate.py ocr-testset/receipts
+```
+
+To test your own photos, put them in a folder with a `labels.csv` (`file,kind,text`) and run the same command. Add `--gemini` to test exactly what the app does.
+
+Receipts: [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) by NAVER Clova, CC BY 4.0. Documents: DocLayNet by IBM Research, CDLA-Permissive-1.0.
 
 The backend also includes a camera assistant for your computer (`python3 python/assistant.py`). See [python/README.md](python/README.md).

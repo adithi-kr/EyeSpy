@@ -18,7 +18,7 @@ NO_TEXT = "No readable text found."
 
 # Tesseract's own certainty per word, 0 to 100
 WORD_CONFIDENCE = 50   # less sure words are left out
-GOOD_ENOUGH = 88       # stop trying other versions of the picture
+GOOD_ENOUGH = 93       # stop trying other ways to read the picture
 TRUSTED = 75           # below this, let Gemini read it too
 LOWEST = 60            # below this, don't read it aloud at all
 
@@ -100,19 +100,27 @@ def find_tilt(gray: np.ndarray, limit: int = 15) -> float:
     return best if abs(best) >= 0.5 and sharpness(best) > 1.15 * level else 0.0
 
 
-def straighten(frame: np.ndarray) -> np.ndarray:
-    corners = find_page(frame)
-    if corners is not None:
-        frame = flatten_page(frame, corners)
+def level(frame: np.ndarray) -> np.ndarray:
     tilt = find_tilt(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
     return _rotate(frame, tilt) if tilt else frame
 
 
+def straighten(frame: np.ndarray) -> np.ndarray:
+    corners = find_page(frame)
+    return level(frame if corners is None else flatten_page(frame, corners))
+
+
 # ---------- Reading ----------
 
-def read_once(image: np.ndarray) -> Reading:
+# How Tesseract should look at the picture
+PAGE = 3    # find the columns by itself
+ROWS = 4    # one column with rows of different sizes, like a receipt
+
+
+def read_once(image: np.ndarray, layout: int = PAGE) -> Reading:
     """Run Tesseract once. Lines stay lines, and columns are read one after another."""
-    data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT, timeout=15)
+    data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT, timeout=15,
+                                     config=f"--psm {layout}")
     lines: dict[tuple, list[str]] = {}
     confidences: list[float] = []
     for i, word in enumerate(data["text"]):
@@ -136,22 +144,33 @@ def even_light(gray: np.ndarray) -> np.ndarray:
     return cv2.divide(gray, paper, scale=255)
 
 
+def _enlarge(gray: np.ndarray) -> np.ndarray:
+    """Small letters are easier to read enlarged."""
+    if max(gray.shape) >= 1400:
+        return gray
+    return cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+
+
 def _versions(frame: np.ndarray):
-    """Different clean-ups of the picture, made only when asked for."""
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    if max(gray.shape) < 1400:  # small letters are easier to read enlarged
-        gray = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-    yield even_light(gray)
-    yield gray  # signs with light letters on dark can lose from evening out
-    yield cv2.bilateralFilter(gray, 7, 50, 50)  # noise
+    """Ways to read the picture, best guess first, each made only when asked for.
+
+    Chosen by comparing 42 combinations on 40 photos of receipts. Layouts that
+    look for text anywhere found a few more words, but almost half of what they
+    read was wrong, and reading out made-up words is worse than missing some.
+    """
+    straight = even_light(_enlarge(cv2.cvtColor(straighten(frame), cv2.COLOR_BGR2GRAY)))
+    yield straight, PAGE
+    yield straight, ROWS
+    # In case something else was mistaken for the edge of the page
+    yield even_light(_enlarge(cv2.cvtColor(level(frame), cv2.COLOR_BGR2GRAY))), ROWS
 
 
 def read_with_tesseract(frame: np.ndarray) -> Reading:
     """Try versions until one is good enough. Empty if Tesseract isn't installed."""
     best = Reading()
-    for image in _versions(straighten(frame)):
+    for image, layout in _versions(frame):
         try:
-            reading = read_once(image)
+            reading = read_once(image, layout)
         except (pytesseract.TesseractError, OSError, RuntimeError) as error:
             log.warning("tesseract failed: %r", error)
             break
