@@ -11,10 +11,11 @@ export default defineConfig({
     viteReact(),
   ],
   server: {
-    // In dev, forward API calls to the local Flask backend.
+    // In dev, forward API calls to the local Flask backend. changeOrigin must stay
+    // off: the backend compares Host with Origin to block other websites.
     proxy: {
-      "/api": "http://127.0.0.1:5000",
-      "/health": "http://127.0.0.1:5000",
+      "/api": { target: "http://127.0.0.1:5000", changeOrigin: false },
+      "/health": { target: "http://127.0.0.1:5000", changeOrigin: false },
     },
   },
   resolve: {
