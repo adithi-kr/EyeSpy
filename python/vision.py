@@ -14,7 +14,7 @@ from google import genai
 from google.genai import errors as gemini_errors
 from google.genai import types
 
-from errors import Busy, NotConfigured, TimedOut, VisionError
+from errors import Busy, LimitReached, NotConfigured, TimedOut, VisionError
 
 load_dotenv()
 
@@ -26,7 +26,10 @@ MODELS = list(
         for m in ",".join(
             [
                 os.environ.get("AI_MODEL", "gemini-flash-latest"),
-                os.environ.get("AI_FALLBACK_MODELS", "gemini-flash-lite-latest"),
+                os.environ.get(
+                    "AI_FALLBACK_MODELS",
+                    "gemini-flash-latest,gemini-flash-lite-latest,gemini-3.1-flash-lite",
+                ),
             ]
         ).split(",")
         if m.strip()
@@ -100,8 +103,10 @@ def _translate(error: Exception) -> VisionError:
             return NotConfigured(str(error))
         if error.code == 504:
             return TimedOut(str(error))
+        if error.code == 429:
+            return LimitReached(str(error))
         # 404 means this model was retired, so another one may still work
-        if error.code in (404, 408, 429) or error.code >= 500:
+        if error.code in (404, 408) or error.code >= 500:
             return Busy(str(error))
     return VisionError(repr(error))
 

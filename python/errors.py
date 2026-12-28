@@ -23,6 +23,11 @@ class Busy(VisionError):
     message = "The vision service is busy right now. Please try again in a minute."
 
 
+class LimitReached(Busy):
+    code = "limit_reached"
+    message = "The free limit of the vision service is used up for now. Please try again later."
+
+
 class TimedOut(VisionError):
     status = 504
     code = "timed_out"

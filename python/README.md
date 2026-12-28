@@ -25,7 +25,7 @@ Settings in `python/.env`:
 | --- | --- |
 | `GEMINI_API_KEY` | needed for descriptions, questions and hard-to-read text |
 | `AI_MODEL` | first model to try (default `gemini-flash-latest`) |
-| `AI_FALLBACK_MODELS` | comma-separated models to try next (default `gemini-flash-lite-latest`) |
+| `AI_FALLBACK_MODELS` | comma-separated models to try next (default `gemini-flash-latest,gemini-flash-lite-latest,gemini-3.1-flash-lite`) |
 
 ## Try the API
 

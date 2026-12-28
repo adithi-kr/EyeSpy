@@ -8,7 +8,7 @@ from google import genai
 from google.genai.errors import APIError
 
 import vision
-from errors import Busy, NotConfigured, TimedOut, VisionError
+from errors import Busy, LimitReached, NotConfigured, TimedOut, VisionError
 
 
 class FakeGemini:
@@ -44,7 +44,7 @@ def api_error(code, reason=""):
 
 
 @pytest.mark.parametrize("error,expected", [
-    (api_error(429), Busy), (api_error(500), Busy), (api_error(503), Busy), (api_error(404), Busy),
+    (api_error(429), LimitReached), (api_error(500), Busy), (api_error(503), Busy), (api_error(404), Busy),
     (api_error(504), TimedOut), (httpx.ReadTimeout("slow"), TimedOut), (httpx.ConnectError("offline"), Busy),
     (api_error(401), NotConfigured), (api_error(403), NotConfigured),
     (api_error(400, "API_KEY_INVALID"), NotConfigured),
@@ -72,6 +72,13 @@ def test_all_models_together_stay_within_the_time_limit(page, gemini):
     assert fake.calls == ["a", "b"]
     assert fake.now <= vision.TOTAL_SECONDS
     assert min(fake.limits) >= vision.MIN_ATTEMPT_SECONDS
+
+
+def test_used_up_limit_is_reported_and_other_models_are_tried(page, gemini):
+    fake = gemini({"a": api_error(429), "b": api_error(503), "c": api_error(429)})
+    with pytest.raises(LimitReached):
+        vision.describe_scene(page)
+    assert fake.calls == ["a", "b", "c"]
 
 
 def test_wrong_key_is_not_tried_again(page, gemini):
