@@ -1,0 +1,7 @@
+# Extra packages for assistant.py (microphone and speech on this computer)
+-r requirements.txt
+SpeechRecognition
+pyttsx3
+PyAudio
+# optional: local object detection when Gemini can't be reached
+# ultralytics

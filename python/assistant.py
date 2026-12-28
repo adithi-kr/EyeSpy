@@ -1,6 +1,7 @@
 """EYESPY local assistant: OpenCV camera + vision model + OCR + speech.
 
-Fully offline-friendly loop that runs on the user's own machine.
+Runs on the user's own computer. Reading text works offline when Tesseract is
+installed; the rest needs Gemini.
 
 Keys (window focused) or spoken commands:
   d / "what is in front of me"  -> describe the scene
@@ -19,7 +20,10 @@ import threading
 
 import cv2
 
+import ocr
 import vision
+from detect import detect_objects
+from errors import VisionError
 from speech import listen, speak
 
 DESCRIBE_WORDS = ("front", "see", "describe", "around", "what is this")
@@ -30,17 +34,14 @@ QUIT_WORDS = ("stop", "quit", "exit", "goodbye")
 def handle(frame, action: str, question: str | None = None) -> str:
     try:
         if action == "describe":
-            return vision.describe_scene(vision.encode_jpeg(frame))
+            return vision.describe_scene(frame)
         if action == "read":
-            text = vision.read_text(frame)
-            if text == vision.NO_TEXT:
-                text = vision.describe_sign(vision.encode_jpeg(frame))
-            return text
+            return ocr.read_text(frame)[0]
         if action == "ask" and question:
-            return vision.answer_question(vision.encode_jpeg(frame), question)
-    except vision.VisionError as exc:
-        fallback = vision.detect_objects(frame) if action == "describe" else None
-        return fallback or str(exc)
+            return vision.answer_question(frame, question)
+    except VisionError as error:
+        fallback = detect_objects(frame) if action == "describe" else None
+        return fallback or error.message
     return "I didn't understand that request."
 
 
@@ -66,7 +67,8 @@ def main() -> None:
             if not heard:
                 continue
             low = heard.lower()
-            if any(w in low for w in QUIT_WORDS):
+            # The whole phrase, so "read the stop sign" doesn't quit
+            if low.strip(" .!") in QUIT_WORDS:
                 with lock:
                     pending.append(("quit", None))
                 return

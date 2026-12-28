@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Eye, ScanText, Mic, Square, Volume2 } from "lucide-react";
+import { Camera, Eye, ScanText, Mic, Square, Volume2, VolumeX } from "lucide-react";
+import { takePhoto } from "@/lib/camera";
+import type { Problem } from "@/lib/frame-quality";
 import { analyzeImage, type Mode } from "@/lib/vision";
-import { createRecognizer, speak, stopSpeaking } from "@/lib/speech";
+import { createRecognizer, speak as speakAloud, stopSpeaking } from "@/lib/speech";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -24,9 +26,19 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
+const VOICE_KEY = "eyespy-voice";
+
+const ADVICE: Record<Exclude<Problem, null>, string> = {
+  blurry: "Hold still.",
+  dark: "It's very dark. Turn on a light if you can.",
+};
+const WARNING: Record<Exclude<Problem, null>, string> = {
+  blurry: "The picture may be blurry, so this could be wrong. ",
+  dark: "The picture is very dark, so this could be wrong. ",
+};
+
 function Index() {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Mode | null>(null);
@@ -34,20 +46,68 @@ function Index() {
   const [heard, setHeard] = useState("");
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Screen reader users can turn our voice off, so nothing is read twice
+  const [voice, setVoice] = useState(true);
+  const voiceRef = useRef(true);
+  const working = useRef(false);
+
+  useEffect(() => {
+    try {
+      const on = localStorage.getItem(VOICE_KEY) !== "off";
+      voiceRef.current = on;
+      setVoice(on);
+    } catch {
+      // private browsing: keep the default
+    }
+  }, []);
+
+  const speak = useCallback((text: string) => {
+    if (voiceRef.current) speakAloud(text);
+  }, []);
+
+  /** Every problem is shown and spoken: a message on screen alone is no help here. */
+  const fail = useCallback(
+    (message: string) => {
+      setError(message);
+      speak(message);
+    },
+    [speak],
+  );
+
+  const toggleVoice = () => {
+    const on = !voice;
+    voiceRef.current = on;
+    setVoice(on);
+    stopSpeaking();
+    if (on) speakAloud("Voice on.");
+    try {
+      localStorage.setItem(VOICE_KEY, on ? "on" : "off");
+    } catch {
+      // private browsing: lasts until the page closes
+    }
+  };
 
   useEffect(() => {
     let stream: MediaStream | null = null;
     let cancelled = false;
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError(
-        "Camera is unavailable. Open EYESPY over https or on localhost in a supported browser.",
-      );
+      const message =
+        "Camera is unavailable. Open EYESPY over https or on localhost in a supported browser.";
+      setCameraError(message);
+      fail(message);
       return;
     }
 
     navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false })
+      .getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      })
       .then((s) => {
         if (cancelled) {
           s.getTracks().forEach((t) => t.stop());
@@ -59,68 +119,60 @@ function Index() {
           videoRef.current.play().catch(() => {});
         }
       })
-      .catch(() => setCameraError("Camera access is blocked. Allow camera permission and reload."));
+      .catch(() => {
+        const message = "Camera access is blocked. Allow camera permission and reload.";
+        setCameraError(message);
+        fail(message);
+      });
 
     return () => {
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
-
-  const capture = useCallback(() => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || !video.videoWidth) return null;
-    const w = Math.min(1024, video.videoWidth);
-    const scale = w / video.videoWidth;
-    canvas.width = w;
-    canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.8);
-  }, []);
+  }, [fail]);
 
   const run = useCallback(
     async (mode: Mode, question?: string) => {
-      setError(null);
-      const imageDataUrl = capture();
-      if (!imageDataUrl) {
-        const msg = cameraError ?? "Camera is not ready yet.";
-        setError(msg);
-        speak(msg);
-        return;
-      }
+      if (working.current) return;
+      working.current = true;
       setBusy(mode);
+      setError(null);
       setAnswer("");
-
-      if (mode === "ocr") {
-        speak("Reading text.");
-      } else if (mode === "scene") {
-        speak("One moment.");
-      }
       try {
-        const { text } = await analyzeImage({ imageDataUrl, mode, question });
-        setAnswer(text);
-        speak(text);
+        if (mode === "ocr") speak("Reading text.");
+        else if (mode === "scene") speak("One moment.");
+
+        const photo =
+          videoRef.current &&
+          (await takePhoto(videoRef.current, mode === "ocr" ? "text" : "scene", (problem) => {
+            if (problem) speak(ADVICE[problem]);
+          }));
+        if (!photo) {
+          fail(cameraError ?? "Camera is not ready yet.");
+          return;
+        }
+
+        const { text } = await analyzeImage({ imageDataUrl: photo.dataUrl, mode, question });
+        const full = (photo.problem ? WARNING[photo.problem] : "") + text;
+        setAnswer(full);
+        speak(full);
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "Something went wrong.";
-        setError(msg);
-        speak(msg);
+        fail(e instanceof Error ? e.message : "Something went wrong.");
       } finally {
+        working.current = false;
         setBusy(null);
       }
     },
-    [capture, cameraError],
+    [cameraError, fail, speak],
   );
 
   const ask = useCallback(() => {
-    if (listening || busy !== null) return;
+    if (listening || working.current) return;
 
     const rec = createRecognizer();
 
     if (!rec) {
-      const msg = "Voice input is not supported in this browser. Use the describe button instead.";
-      setError(msg);
-      speak(msg);
+      fail("Voice input is not supported in this browser. Use the describe button instead.");
       return;
     }
 
@@ -134,7 +186,7 @@ function Index() {
       const transcript = e.results[0]?.[0]?.transcript?.trim() ?? "";
 
       if (!transcript) {
-        setError("I didn't hear a question. Please try again.");
+        fail("I didn't hear a question. Please try again.");
         return;
       }
 
@@ -151,9 +203,9 @@ function Index() {
       setListening(false);
 
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-        setError("Microphone access is blocked. Please allow microphone access.");
+        fail("Microphone access is blocked. Please allow microphone access.");
       } else if (e.error !== "aborted") {
-        setError("I didn't catch that. Please try again.");
+        fail("I didn't catch that. Please try again.");
       }
     };
 
@@ -165,9 +217,9 @@ function Index() {
       rec.start();
     } catch {
       setListening(false);
-      setError("Could not start voice input. Please try again.");
+      fail("Could not start voice input. Please try again.");
     }
-  }, [listening, busy, run]);
+  }, [listening, run, fail]);
 
   return (
     <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,var(--glow),transparent_55%)] px-5 pb-10 pt-8 text-foreground">
@@ -204,7 +256,6 @@ function Index() {
               Analyzing…
             </div>
           )}
-          <canvas ref={canvasRef} className="hidden" />
         </div>
 
         <div className="grid gap-4">
@@ -231,7 +282,7 @@ function Index() {
         </div>
 
         <section
-          aria-live="assertive"
+          aria-live={voice ? "off" : "assertive"}
           className="min-h-24 rounded-3xl border border-border bg-card p-5 shadow-xl shadow-black/10 backdrop-blur-md"
         >
           <h2 className="sr-only">Result</h2>
@@ -243,7 +294,7 @@ function Index() {
           {error ? (
             <p className="text-xl font-bold text-destructive">{error}</p>
           ) : answer ? (
-            <p className="text-2xl font-semibold leading-snug">{answer}</p>
+            <p className="whitespace-pre-line text-2xl font-semibold leading-snug">{answer}</p>
           ) : (
             <p className="text-xl text-muted-foreground">
               Results appear here and are spoken aloud.
@@ -254,7 +305,7 @@ function Index() {
         <div className="grid grid-cols-2 gap-4">
           <button
             type="button"
-            onClick={() => speak(error ?? answer)}
+            onClick={() => speakAloud(error ?? answer)}
             className="inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-white/45 px-4 py-4 text-lg font-bold text-foreground shadow-md shadow-black/10 backdrop-blur-md transition hover:bg-white/65 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ring active:scale-[0.98]"
           >
             <Volume2 className="size-6" aria-hidden="true" /> Repeat
@@ -266,6 +317,22 @@ function Index() {
           >
             <Square className="size-6" aria-hidden="true" /> Stop speech
           </button>
+          <button
+            type="button"
+            onClick={toggleVoice}
+            aria-pressed={voice}
+            className="col-span-2 inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-white/45 px-4 py-4 text-lg font-bold text-foreground shadow-md shadow-black/10 backdrop-blur-md transition hover:bg-white/65 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ring active:scale-[0.98]"
+          >
+            {voice ? (
+              <Volume2 className="size-6" aria-hidden="true" />
+            ) : (
+              <VolumeX className="size-6" aria-hidden="true" />
+            )}
+            {voice ? "EYESPY voice is on" : "EYESPY voice is off"}
+          </button>
+          <p className="col-span-2 text-center text-base text-muted-foreground">
+            Using a screen reader? Turn the voice off so answers aren't read twice.
+          </p>
         </div>
       </div>
     </main>
@@ -293,9 +360,9 @@ function BigButton({
   return (
     <button
       type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`flex min-h-24 w-full items-center gap-5 rounded-3xl px-6 py-6 text-left text-2xl font-black tracking-tight shadow-lg shadow-black/15 ring-1 ring-primary-foreground/15 transition duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:brightness-105 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ring active:scale-[0.98] disabled:opacity-50 ${color}`}
+      onClick={() => !disabled && onClick()}
+      aria-disabled={disabled}
+      className={`flex min-h-24 w-full items-center gap-5 rounded-3xl px-6 py-6 text-left text-2xl font-black tracking-tight shadow-lg shadow-black/15 ring-1 ring-primary-foreground/15 transition duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:brightness-105 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ring active:scale-[0.98] aria-disabled:opacity-50 ${color}`}
     >
       {icon}
       <span>{label}</span>
