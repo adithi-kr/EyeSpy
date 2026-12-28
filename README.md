@@ -1,81 +1,140 @@
-# EYESPY
+# EyeSpy
 
-A talking camera for blind and low-vision users. Point your camera, tap a button, and hear what's there.
+[![Tests](https://github.com/adithi-kr/EyeSpy/actions/workflows/tests.yml/badge.svg)](https://github.com/adithi-kr/EyeSpy/actions/workflows/tests.yml)
 
-- **Describe** the scene: objects, people, obstacles, and where they are
-- **Read text aloud** from signs, books, and documents
-- **Ask questions by voice** about what the camera sees
-- **Camera guidance**: picks the sharpest of several frames, says "Hold still" or "It's very dark", and warns if an answer may be wrong
+A talking camera for blind and low-vision users. Point, tap one button, and hear what's there.
 
-EYESPY describes; it does not guide. It never says that it is safe to cross or walk, and it doesn't replace a cane, a guide dog or a person.
+<img src="docs/screenshots/reading-text.png" alt="EyeSpy reading a library notice photographed at an angle" width="320">
 
-Built with React + TanStack Start (frontend) and Python + Flask, OpenCV, Tesseract, and Google Gemini (backend).
+## Problem statement
 
-## Setup
+Signs, labels and printed pages are everywhere, and most have no accessible version. Camera apps assume the user can see whether the picture is sharp, straight and bright enough, which is exactly what a blind user can't check.
 
-Requires Node.js 22.18+ and Python 3.12+.
+## Objectives
 
-```bash
-npm install
-python3 -m pip install -r python/requirements.txt
+- Read text and describe scenes aloud with as few steps as possible.
+- Notice bad pictures for the user, and say what to do.
+- Read text on the user's own computer when possible, and measure how well it works.
+- Never present a guess as certain, especially about safety.
+
+## Key features
+
+- **Read text aloud** from signs, labels and pages, including tilted, angled and shadowed ones.
+- **Describe the scene:** people, objects, obstacles and where they are.
+- **Ask by voice** about what the camera sees.
+- **Camera guidance:** picks the sharpest of several frames, says "Hold still" or "It's very dark", and warns when an answer may be wrong.
+- **Made for non-visual use:** errors are spoken, and the voice can be turned off for screen reader users.
+
+> EyeSpy describes; it does not guide. The AI is told never to say that it is safe to cross or walk, and AI answers can be wrong. It doesn't replace a cane, a guide dog or a person.
+
+## Technology stack
+
+| Layer | Used |
+| --- | --- |
+| Frontend | React 19, TypeScript, TanStack Start, Vite, Tailwind CSS |
+| Voice | Web Speech API (speaking and listening) |
+| Backend | Python, Flask, Gunicorn |
+| Computer vision | OpenCV, Tesseract OCR |
+| AI | Google Gemini |
+| Testing | pytest, Node test runner, ESLint, GitHub Actions |
+| Deployment | Dockerfile and Render blueprint |
+
+## System architecture
+
+```mermaid
+flowchart LR
+    C[Camera frames] --> Q[Sharpness and<br/>brightness check]
+    Q -->|best frame| API[Flask API<br/>request limits]
+    API -->|read text| O[OpenCV: straighten,<br/>remove shadows]
+    O --> T[Tesseract]
+    T -->|sure| S[Spoken answer]
+    T -->|unsure| G[Gemini]
+    API -->|describe, ask| G
+    G --> S
 ```
 
-Create `python/.env` with your [Gemini API key](https://aistudio.google.com/apikey):
+- **Sharpness** is edge steepness: the jump between two neighbouring pixels, compared with the whole change nearby. Variance of the Laplacian was tried first, but it rated blurry pages above sharp rooms.
+- **Reading** finds the page's corners and undoes the camera angle, levels the lines, evens out shadows, then runs Tesseract until a reading is good enough.
+- **Slow AI:** one 25-second limit covers all Gemini models tried, and a model that failed is skipped for a minute.
+- **API protection:** only the app's own page may use it, at most 15 times a minute per visitor and 100 in total. Logs never contain pictures, questions or answers.
+
+## Folder structure
+
+```
+src/
+  routes/index.tsx        the app's page
+  lib/                    camera, frame quality, speech, API calls
+python/
+  app.py  limits.py       API, request checks and limits
+  ocr.py                  straightening and text reading
+  vision.py  errors.py    Gemini with fallback models; typed errors
+  detect.py               optional YOLO detection when Gemini can't be reached
+  evaluate.py             accuracy test
+  assistant.py speech.py  separate camera assistant for this computer
+  tests/                  69 tests
+Dockerfile  render.yaml   deployment
+```
+
+## Database design
+
+Not applicable. EyeSpy has no database and doesn't save pictures, questions or answers. Pictures that need Gemini are sent to Google.
+
+## Installation
+
+Requires Node.js 22.18+, Python 3.12+, and preferably [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html). Without Tesseract, Gemini reads all text.
+
+```bash
+git clone https://github.com/adithi-kr/EyeSpy.git
+cd EyeSpy
+npm install
+python3 -m pip install -r python/requirements.txt
+brew install tesseract                # macOS; Ubuntu: sudo apt install tesseract-ocr
+```
+
+## Local setup
+
+Create `python/.env` with a [Gemini API key](https://aistudio.google.com/apikey):
 
 ```
 GEMINI_API_KEY=your-key
 ```
 
-Recommended: `brew install tesseract`. It reads most text on your own computer, faster and without using Gemini. Without it, Gemini reads everything.
+`AI_MODEL` and `AI_FALLBACK_MODELS` are optional; see [python/README.md](python/README.md).
 
-## Run
+## Run the app
 
 In two terminals:
 
 ```bash
-cd python && python3 app.py   # backend → http://127.0.0.1:5000
-npm run dev                   # app     → http://localhost:5173
+cd python && python3 app.py           # http://127.0.0.1:5000
+npm run dev                           # http://localhost:5173
 ```
 
-Open http://localhost:5173 in Chrome and allow camera and microphone access.
+Open http://localhost:5173 in Chrome and allow the camera and microphone.
 
-## Deploy to Render
+**Deploy:** `Dockerfile` and `render.yaml` run everything as one service on [Render](https://render.com). Choose **New > Blueprint**, pick the repository and enter `GEMINI_API_KEY`.
 
-The repo includes a `Dockerfile` and `render.yaml`, so the whole app runs as one free Render service.
+**API:** `POST /api/describe`, `/api/ocr` and `/api/ask` take an `image` (file or data URL), and `/api/ask` also takes a `question`. They return `{"text": "..."}`, or `{"error": "...", "code": "..."}`. `GET /health` shows the status.
 
-1. On [render.com](https://render.com), click **New → Blueprint** and pick this repo.
-2. Paste your `GEMINI_API_KEY` when asked, then click **Apply**.
-3. Open the `eyespy.onrender.com` link once the build finishes (about 5–10 minutes).
+## Screenshots
 
-The free plan sleeps when idle, so the first request after a break can take up to a minute.
-
-## API
-
-| Endpoint | Input | Returns |
+| Reading text | Describing a scene | Asking by voice |
 | --- | --- | --- |
-| `POST /api/describe` | `image` | `{"text": "..."}` |
-| `POST /api/ocr` | `image` | `{"text": "..."}` |
-| `POST /api/ask` | `image` + `question` | `{"text": "..."}` |
-| `GET /health` | - | status |
+| Shown at the top | _To be added: `docs/screenshots/describe.png`_ | _To be added: `docs/screenshots/ask.png`_ |
 
-Send `image` as a file, or as JSON with a data URL. Errors look like `{"error": "...", "code": "busy"}` with status 400, 403, 413, 429, 502, 503 or 504. Only the app's own page can use the API, at most 15 times a minute per visitor and 100 times in total.
+The notice in the picture is made up; the text was read by the app.
 
-## How it works
-
-- **Finding blur** (`src/lib/frame-quality.ts`): in a sharp picture, an edge goes from dark to light within a pixel or two. For the strongest edges, the app compares the jump between two neighbouring pixels with the whole change nearby. Variance of the Laplacian was tried first, but it rated blurry pages above sharp rooms.
-- **Reading a page** (`python/ocr.py`): find the four corners of the page and undo the camera angle, turn it until its lines are level, even out shadows, then run Tesseract. It stops at the first good reading. Lines and columns stay in order. If Tesseract is unsure, Gemini reads the page too.
-- **Slow or busy Gemini** (`python/vision.py`): one 25 second limit covers all models tried, and a model that failed is skipped for a minute.
-- **Logs** hold the endpoint, status and time, never the picture, question or answer.
-
-## Tests
+## Testing
 
 ```bash
-npm test
+npm test && npm run typecheck && npm run lint
 python3 -m pip install -r python/requirements-dev.txt
 cd python && python3 -m pytest
 ```
 
-## Reading accuracy
+The tests never call Gemini. They also run on GitHub after every push.
+
+### Reading accuracy
 
 Measured with Tesseract only (no Gemini) on a public [OCR test set](https://github.com/prometheus-maker/ocr-testset):
 
@@ -99,4 +158,19 @@ To test your own photos, put them in a folder with a `labels.csv` (`file,kind,te
 
 Receipts: [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) by NAVER Clova, CC BY 4.0. Documents: DocLayNet by IBM Research, CDLA-Permissive-1.0.
 
-The backend also includes a camera assistant for your computer (`python3 python/assistant.py`). See [python/README.md](python/README.md).
+## Future enhancements
+
+- Measuring the full app, including Gemini, on the same pictures
+- Reading Hindi and Kannada text (Tesseract and the voice are set up for English only)
+- Testing with blind and low-vision users
+- Turning on the phone's light automatically when it is dark
+
+## Author and contributing
+
+Built by **Adithi K R**, Computer Science student at New Horizon College of Engineering, Bangalore. GitHub: [@adithi-kr](https://github.com/adithi-kr)
+
+Bug reports and suggestions are welcome as [issues](https://github.com/adithi-kr/EyeSpy/issues). For a code change, open an issue first, keep the pull request to one topic, and make sure every command under *Testing* passes.
+
+## License
+
+[MIT](LICENSE)
