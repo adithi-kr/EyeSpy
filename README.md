@@ -93,11 +93,11 @@ brew install tesseract                # macOS; Ubuntu: sudo apt install tesserac
 
 ## Local setup
 
-Create `python/.env` with a [Gemini API key](https://aistudio.google.com/apikey):
+```bash
+cp python/.env.example python/.env
+```
 
-```
-GEMINI_API_KEY=your-key
-```
+Open `python/.env` and add a [Gemini API key](https://aistudio.google.com/apikey) as `GEMINI_API_KEY`.
 
 `AI_MODEL` and `AI_FALLBACK_MODELS` are optional; see [python/README.md](python/README.md).
 
@@ -169,7 +169,7 @@ Receipts: [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) by N
 
 Built by **Adithi K R**, Computer Science student at New Horizon College of Engineering, Bangalore. GitHub: [@adithi-kr](https://github.com/adithi-kr)
 
-Bug reports and suggestions are welcome as [issues](https://github.com/adithi-kr/EyeSpy/issues). For a code change, open an issue first, keep the pull request to one topic, and make sure every command under *Testing* passes.
+Bug reports and suggestions are welcome as [issues](https://github.com/adithi-kr/EyeSpy/issues). For a code change, open an issue first, keep the pull request to one topic, and make sure every command under *Testing* passes. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
